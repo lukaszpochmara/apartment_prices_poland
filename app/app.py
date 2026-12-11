@@ -844,9 +844,10 @@ linear_contributions = None
 if tree_model_error is None:
     try:
         # Wczytanie finalnego modelu OLS V2
-        ols_path = PROJECT_ROOT / "models" / "linear_regression_v2.json"
-        with ols_path.open(encoding="utf-8") as file:
-            ols_artifact = json.load(file)
+        ols_artifact = joblib.load(
+            PROJECT_ROOT / "models" / "linear_regression_v2.joblib"
+        )
+        ols_model = ols_artifact["model"]
         ols_features = ols_artifact["features"]
 
         # Wybór 55 cech ze wspólnego preprocessingu
@@ -863,12 +864,12 @@ if tree_model_error is None:
         X_ols.insert(0, "const", 1.0)
 
         # Dokładna kolejność cech użytych przy treningu
-        values = X_ols[ols_artifact["columns"]].to_numpy(dtype=float)
+        X_ols = X_ols[ols_model.model.exog_names]
         
 
         # Predykcja logarytmu ceny i przeliczenie na złotówki
         prediction_log = float(
-            (values @ np.asarray(ols_artifact["coefficients"]))[0]
+            np.asarray(ols_model.predict(X_ols))[0]
         )
 
         linear_prediction = float(np.expm1(prediction_log))

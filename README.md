@@ -32,7 +32,7 @@ py -3.13 -m venv .venv
 Aplikacja korzysta z wytrenowanej regresji liniowej, Random Forest i XGBoost.
 Do uruchomienia potrzebuje następujących plików:
 
-- `models/`: `preprocessing_final.joblib`, `linear_regression_v2.json`,
+- `models/`: `preprocessing_final.joblib`, `linear_regression_v2.joblib`,
   `random_forest_pipeline.joblib` i `xgboost_pipeline.joblib`,
 - `notebooks/rf_preprocessing.py`, używany przy wczytywaniu pipeline’ów,
 - `reports/results/`: `linear_regression.json`, `random_forest.json`
