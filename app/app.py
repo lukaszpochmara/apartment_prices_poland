@@ -11,6 +11,7 @@ import json
 import math
 import sys
 from pathlib import Path
+from threading import Lock
 
 import folium
 import geopandas as gpd
@@ -311,24 +312,30 @@ def load_linear_pipeline():
     return joblib.load(LINEAR_MODEL_PATH)
 
 @st.cache_resource
-def load_tree_models():
-    """Wczytaj preprocessing OLS i kompletne pipeline’y modeli drzewiastych."""
+def valuation_lock():
+    """Ogranicz do jednej wyceny naraz, także przy kilku otwartych sesjach."""
+    return Lock()
 
+
+def predict_tree_file(filename, data):
+    pipeline = joblib.load(PROJECT_ROOT / "models" / filename)
+    return np.asarray(predict_tree_prices(pipeline, data), dtype=float).tolist()
+
+
+def predict_ols(data):
     models_dir = PROJECT_ROOT / "models"
-
-    prep = joblib.load(
-        models_dir / "preprocessing_final.joblib"
+    prep = joblib.load(models_dir / "preprocessing_final.joblib")
+    transformed = pd.DataFrame(
+        prep["preprocessor"].transform(data[prep["input_features"]]),
+        columns=prep["output_features"],
     )
-
-    rf = joblib.load(
-        models_dir / "random_forest_pipeline.joblib"
+    artifact = joblib.load(
+        ensure_private_asset(models_dir / "linear_regression_v2.joblib", "ols")
     )
-
-    xgb = joblib.load(
-        models_dir / "xgboost_pipeline.joblib"
-    )
-
-    return prep, rf, xgb
+    model = artifact["model"]
+    values = transformed[artifact["features"]].assign(const=1.0)
+    prices = np.expm1(model.predict(values[model.model.exog_names]))
+    return np.asarray(prices, dtype=float).tolist()
 
 
 def predict_tree_prices(pipeline, data):
@@ -762,6 +769,7 @@ with st.sidebar:
         selected_models = MODELS
     valuation_requested = st.button(
         "⌕  Wyceń mieszkanie",
+        key="request_valuation",
         type="primary",
         use_container_width=True,
     )
@@ -795,106 +803,48 @@ model_input = pd.DataFrame(
     ]
 )
 
-# Predykcja modeli drzewiastych oraz przygotowanie cech dla OLS V2
-tree_predictions = {}
-tree_model_error = None
-
-try:
-    prep, rf_model, xgb_model = load_tree_models()
-
-    # Wybór 20 cech wymaganych przez preprocessing
-    tree_input = model_input[prep["input_features"]].copy()
-
-    # Transformacja do 73 cech
-    tree_transformed = prep["preprocessor"].transform(tree_input)
-
-    # Zachowanie nazw i kolejności cech
-    ols_prepared_features = pd.DataFrame(
-        tree_transformed,
-        columns=prep["output_features"],
-        index=tree_input.index
-    )
-
-    # Predykcje rzeczywistych wytrenowanych modeli
-    tree_predictions["Random Forest"] = float(
-        predict_tree_prices(rf_model, model_input)[0]
-    )
-
-    # Pipeline XGBoost sam przelicza logarytm ceny na złote.
-    tree_predictions["XGBoost"] = float(
-        predict_tree_prices(xgb_model, model_input)[0]
-    )
-
-except (FileNotFoundError, ValueError, KeyError, TypeError) as error:
-    tree_model_error = str(error)
-
-
-# Walidacja danych wpisanych w formularzu.
-validation_messages = []
-if location_error:
-    validation_messages.append(location_error)
+# Oblicz cenę bazową i warianty podczas jednego wczytania każdego modelu.
+validation_messages = [location_error] if location_error else []
 if area <= 0:
     validation_messages.append("Powierzchnia użytkowa musi być większa od zera.")
 
-# Pierwszy rzeczywisty model podłączony do aplikacji. Pipeline sam wybiera
-# wymagane 14 kolumn, tworzy cechy pochodne i wykonuje cały preprocessing.
+area_step = 5 if area <= 295 else -5
+rooms_step = 1 if rooms < 10 else -1
+floor_step = 1 if floor < 53 else -1
+other_market = "wtorny" if market == "pierwotny" else "pierwotny"
+scenarios = [
+    (f"Powierzchnia {area_step:+g} m²", "lok_pow_uzyt", area + area_step),
+    (f"Liczba izb {rooms_step:+d}", "lok_liczba_izb", rooms + rooms_step),
+    (f"Kondygnacja {floor_step:+d}", "lok_nr_kond", floor + floor_step),
+    (market_labels[other_market], "tran_rodzaj_rynku", other_market),
+]
+input_key = model_input.to_json(orient="split", double_precision=15)
+valuation = st.session_state.get("valuation")
+if valuation is not None and valuation["input_key"] != input_key:
+    st.session_state.pop("valuation")
+    valuation = None
 
-# Predykcja aktualnego modelu OLS V2
-linear_prediction = None
-linear_metrics = None
-linear_model_error = None
-linear_contributions = None
-
-if tree_model_error is None:
+valuation_error = None
+if valuation_requested and not validation_messages:
+    valuation_inputs = pd.concat(
+        [model_input] + [
+            model_input.assign(**{column: value}) for _, column, value in scenarios
+        ],
+        ignore_index=True,
+    )
     try:
-        # Wczytanie finalnego modelu OLS V2
-        ols_artifact = joblib.load(
-            ensure_private_asset(
-                PROJECT_ROOT / "models" / "linear_regression_v2.joblib", "ols"
-            )
-        )
-        ols_model = ols_artifact["model"]
-        ols_features = ols_artifact["features"]
-
-        # Wybór 55 cech ze wspólnego preprocessingu
-        missing_features = set(ols_features) - set(ols_prepared_features.columns)
-
-        if missing_features:
-            raise ValueError(
-                f"Brak cech dla OLS V2: {sorted(missing_features)}"
-            )
-
-        X_ols = ols_prepared_features[ols_features].copy()
-
-        # Wyraz wolny wymagany przez statsmodels
-        X_ols.insert(0, "const", 1.0)
-
-        # Dokładna kolejność cech użytych przy treningu
-        X_ols = X_ols[ols_model.model.exog_names]
-        
-
-        # Predykcja logarytmu ceny i przeliczenie na złotówki
-        prediction_log = float(
-            np.asarray(ols_model.predict(X_ols))[0]
-        )
-
-        linear_prediction = float(np.expm1(prediction_log))
-
-        if not np.isfinite(linear_prediction) or linear_prediction <= 0:
-            raise ValueError("OLS V2 zwrócił nieprawidłową cenę.")
-
-        # Rzeczywiste metryki testowe OLS V2
-        linear_metrics = load_linear_metrics()
-
-    except (
-        FileNotFoundError,
-        OSError,
-        ValueError,
-        TypeError,
-        KeyError,
-        AttributeError
-    ) as error:
-        linear_model_error = str(error)
+        with st.spinner("Obliczanie wycen…"), valuation_lock():
+            estimates = {
+                "Random Forest": predict_tree_file("random_forest_pipeline.joblib", valuation_inputs),
+                "XGBoost": predict_tree_file("xgboost_pipeline.joblib", valuation_inputs),
+                "Linear Regression": predict_ols(valuation_inputs),
+            }
+        if any(not np.isfinite(values[0]) or values[0] <= 0 for values in estimates.values()):
+            raise ValueError("Jeden z modeli zwrócił nieprawidłową cenę.")
+        valuation = {"input_key": input_key, "estimates": estimates}
+        st.session_state["valuation"] = valuation
+    except (OSError, ValueError, TypeError, KeyError, AttributeError) as error:
+        valuation_error = str(error)
 
 
 st.markdown(
@@ -930,9 +880,9 @@ if valuation_requested:
     if validation_messages:
         for message in validation_messages:
             st.error(message)
-    elif linear_model_error:
-        st.error(f"Nie udało się wykonać predykcji regresji liniowej: {linear_model_error}")
-    elif tree_model_error is None:
+    elif valuation_error:
+        st.error(f"Nie udało się obliczyć wycen: {valuation_error}")
+    elif valuation is not None:
         st.success("Obliczono wyceny dla trzech modeli.")
 
 with st.expander("Podgląd danych wejściowych dla pipeline'u", expanded=False):
@@ -991,24 +941,9 @@ with st.expander("Podgląd danych wejściowych dla pipeline'u", expanded=False):
 # 5. LOGIKA WYCENY — PREDYKCJE WYTRAINOWANYCH MODELI
 # =============================================================================
 
-# Zatrzymaj renderowanie wyników, jeśli brakuje predykcji.
-if tree_model_error is not None:
-    st.error(f"Błąd predykcji RF / XGBoost: {tree_model_error}")
-    st.stop()
-
-if len(tree_predictions) != 2:
-    st.error("Nie uzyskano predykcji obu modeli drzewiastych.")
-    st.stop()
-
-if linear_prediction is None:
-    st.error("Nie uzyskano predykcji regresji liniowej.")
-    st.stop()
-
-# Kolejność zgodna z MODELS
 prices = [
-    tree_predictions["Random Forest"],
-    tree_predictions["XGBoost"],
-    linear_prediction
+    valuation["estimates"][model][0] if valuation is not None else None
+    for model in MODELS
 ]
 
 
@@ -1047,6 +982,8 @@ for col, model, price, color, glyph, shade in zip(
                 '<div class="model-name">Model ukryty</div></div>',
                 unsafe_allow_html=True
             )
+        elif price is None:
+            st.info("Kliknij „Wyceń mieszkanie”, aby zobaczyć wynik.")
         else:
             # Wszystkie trzy ceny pochodzą z wytrenowanych modeli
             status = "MODEL RCN"
@@ -1215,7 +1152,7 @@ bottom_a, bottom_b, bottom_c = st.columns([1.18, .95, 1], gap="medium")
 with bottom_a:
     with st.container(border=True):
         section_title("⌕", "Jak zmiana parametrów wpływa na wycenę")
-        if location_valid:
+        if location_valid and valuation is not None:
             interpretation_model = st.segmented_control(
                 "Model",
                 MODELS,
@@ -1224,33 +1161,7 @@ with bottom_a:
                 key="interpretation_model",
             )
 
-            area_step = 5 if area <= 295 else -5
-            rooms_step = 1 if rooms < 10 else -1
-            floor_step = 1 if floor < 53 else -1
-            other_market = "wtorny" if market == "pierwotny" else "pierwotny"
-            scenarios = [
-                (f"Powierzchnia {area_step:+g} m²", "lok_pow_uzyt", area + area_step),
-                (f"Liczba izb {rooms_step:+d}", "lok_liczba_izb", rooms + rooms_step),
-                (f"Kondygnacja {floor_step:+d}", "lok_nr_kond", floor + floor_step),
-                (market_labels[other_market], "tran_rodzaj_rynku", other_market),
-            ]
-            scenario_inputs = pd.concat(
-                [model_input.assign(**{column: value}) for _, column, value in scenarios],
-                ignore_index=True,
-            )
-            scenario_features = pd.DataFrame(
-                prep["preprocessor"].transform(scenario_inputs[prep["input_features"]]),
-                columns=prep["output_features"],
-            )
-
-            if interpretation_model == "Linear Regression":
-                scenario_ols = scenario_features.assign(const=1.0)[ols_model.model.exog_names]
-                scenario_prices = np.expm1(ols_model.predict(scenario_ols))
-                base_price = linear_prediction
-            else:
-                tree_model = rf_model if interpretation_model == "Random Forest" else xgb_model
-                scenario_prices = predict_tree_prices(tree_model, scenario_inputs)
-                base_price = tree_predictions[interpretation_model]
+            base_price, *scenario_prices = valuation["estimates"][interpretation_model]
 
             changes = sorted(
                 zip((label for label, _, _ in scenarios), np.asarray(scenario_prices) - base_price),
@@ -1283,6 +1194,8 @@ with bottom_a:
             )
             st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})
             st.caption(interpretation_caption)
+        elif location_valid:
+            st.info("Wykonaj wycenę, aby zobaczyć wpływ zmian parametrów.")
         else:
             st.info("Wybierz zgodne współrzędne i powiat, aby zobaczyć wykres.")
 with bottom_b:
