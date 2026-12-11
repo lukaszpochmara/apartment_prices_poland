@@ -1,0 +1,17 @@
+{
+    "model": "Random Forest",
+    "mae": 87150.90829749264,
+    "rmse": 184505.32204138,
+    "r2": 0.8536485999809642,
+    "mape_percent": 14.590901621166502,
+    "test_rows": 41304,
+    "target_transformation": "none",
+    "validation": "5-fold KFold with fold-local preprocessing",
+    "best_params": {
+        "n_estimators": 100,
+        "min_samples_split": 5,
+        "min_samples_leaf": 2,
+        "max_features": 0.7,
+        "max_depth": null
+    }
+}

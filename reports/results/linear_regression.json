@@ -1,0 +1,10 @@
+{
+    "model": "Linear Regression (OLS V2)",
+    "mae": 153436.8857012428,
+    "rmse": 291070.9480453798,
+    "r2": 0.6357690836635904,
+    "mape_percent": 23.225655290844333,
+    "test_rows": 41304,
+    "target_transformation": "log1p/expm1",
+    "validation": "5-fold KFold with fold-local preprocessing and feature selection"
+}
