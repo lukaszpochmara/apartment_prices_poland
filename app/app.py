@@ -372,8 +372,9 @@ def load_model_metrics():
 @st.cache_data(show_spinner=False)
 def load_neighborhood_data():
     """Wczytaj minimalny zestaw kolumn potrzebnych do analizy przestrzennej."""
+    deployment_path = RCN_DATA_PATH.with_name("rcn_mieszkania_app.parquet")
     data = pd.read_parquet(
-        RCN_DATA_PATH,
+        deployment_path if deployment_path.exists() else RCN_DATA_PATH,
         columns=[
             "lat", "lon", "teryt", "lok_cena_brutto", "lok_pow_uzyt",
             "lok_liczba_izb", "lok_nr_kond", "lok_adres", "rok",
@@ -843,11 +844,9 @@ linear_contributions = None
 if tree_model_error is None:
     try:
         # Wczytanie finalnego modelu OLS V2
-        ols_artifact = joblib.load(
-            PROJECT_ROOT / "models" / "linear_regression_v2.joblib"
-        )
-
-        ols_model = ols_artifact["model"]
+        ols_path = PROJECT_ROOT / "models" / "linear_regression_v2.json"
+        with ols_path.open(encoding="utf-8") as file:
+            ols_artifact = json.load(file)
         ols_features = ols_artifact["features"]
 
         # Wybór 55 cech ze wspólnego preprocessingu
@@ -864,12 +863,12 @@ if tree_model_error is None:
         X_ols.insert(0, "const", 1.0)
 
         # Dokładna kolejność cech użytych przy treningu
-        X_ols = X_ols[ols_model.model.exog_names]
+        values = X_ols[ols_artifact["columns"]].to_numpy(dtype=float)
         
 
         # Predykcja logarytmu ceny i przeliczenie na złotówki
         prediction_log = float(
-            np.asarray(ols_model.predict(X_ols))[0]
+            (values @ np.asarray(ols_artifact["coefficients"]))[0]
         )
 
         linear_prediction = float(np.expm1(prediction_log))

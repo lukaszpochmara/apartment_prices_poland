@@ -9,4 +9,8 @@ __pycache__/
 !/models/preprocessing_final.joblib
 !/models/random_forest_pipeline.joblib
 !/models/xgboost_pipeline.joblib
-/data/
+!/models/linear_regression_v2.json
+/data/*
+!/data/processed/
+/data/processed/*
+!/data/processed/prg_mazowieckie_powiaty.parquet

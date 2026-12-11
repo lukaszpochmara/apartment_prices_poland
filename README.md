@@ -32,12 +32,12 @@ py -3.13 -m venv .venv
 Aplikacja korzysta z wytrenowanej regresji liniowej, Random Forest i XGBoost.
 Do uruchomienia potrzebuje następujących plików:
 
-- `models/`: `preprocessing_final.joblib`, `linear_regression_v2.joblib`,
+- `models/`: `preprocessing_final.joblib`, `linear_regression_v2.json`,
   `random_forest_pipeline.joblib` i `xgboost_pipeline.joblib`,
 - `notebooks/rf_preprocessing.py`, używany przy wczytywaniu pipeline’ów,
 - `reports/results/`: `linear_regression.json`, `random_forest.json`
   i `xgboost.json`,
-- `data/processed/rcn_mieszkania_clean.parquet`,
+- `data/processed/rcn_mieszkania_app.parquet` (lub lokalny plik `rcn_mieszkania_clean.parquet`),
 - `data/processed/prg_mazowieckie_powiaty.parquet`, granice 42 jednostek
   powiatowych z [usługi WFS Państwowego Rejestru Granic GUGiK](https://mapy.geoportal.gov.pl/wss/service/PZGIK/PRG/WFS/AdministrativeBoundaries).
   Migawka warstwy `A02_Granice_powiatow` dla kodów `14*` z 8 grudnia 2026 r.
