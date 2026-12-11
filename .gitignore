@@ -5,5 +5,8 @@ __pycache__/
 .env
 .env.*
 .streamlit/secrets.toml
-/models/
+/models/*
+!/models/preprocessing_final.joblib
+!/models/random_forest_pipeline.joblib
+!/models/xgboost_pipeline.joblib
 /data/
