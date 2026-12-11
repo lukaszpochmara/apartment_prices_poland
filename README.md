@@ -44,6 +44,36 @@ Do uruchomienia potrzebuje następujących plików:
 
 Kafelki mapy OpenStreetMap wymagają dostępu do internetu w przeglądarce.
 
+## Prywatne pliki na Streamlit Community Cloud
+
+Wgraj oryginalny plik `linear_regression_v2.joblib` i jeden z plików
+transakcji wymienionych powyżej do prywatnego folderu na Google Drive.
+Włącz Google Drive API w projekcie Google Cloud i udostępnij oba pliki
+adresowi e-mail konta serwisowego jako odbiorcy z dostępem do odczytu.
+
+W panelu aplikacji Streamlit dodaj konfigurację w **Settings → Secrets**.
+Identyfikator pliku znajdziesz pomiędzy `/d/` i `/view` w jego linku.
+Sumy SHA-256 oblicz dla dokładnie tych plików, które trafiły na Dysk,
+np. poleceniem `Get-FileHash -Algorithm SHA256 <ścieżka>` w PowerShell.
+
+```toml
+[private_assets]
+ols_id = "ID_PLIKU_MODELU"
+ols_sha256 = "SHA256_PLIKU_MODELU"
+transactions_id = "ID_PLIKU_TRANSAKCJI"
+transactions_sha256 = "SHA256_PLIKU_TRANSAKCJI"
+
+[google_service_account]
+type = "service_account"
+client_email = "ADRES_KONTA_SERWISOWEGO"
+token_uri = "https://oauth2.googleapis.com/token"
+private_key = """KLUCZ_PRYWATNY_Z_PLIKU_JSON_KONTA_SERWISOWEGO"""
+```
+
+Wartość `private_key` musi zachować podziały wierszy klucza PEM.
+Ustaw widoczność wdrożenia zgodnie z uprawnieniami do oglądania danych
+transakcyjnych, ponieważ aplikacja wyświetla informacje o transakcjach.
+
 ## Sprawdzenie przed pokazem
 
 1. Dla domyślnej Warszawy kliknij **Wyceń mieszkanie**. Sprawdź trzy wyceny

@@ -32,6 +32,7 @@ if str(NOTEBOOKS_DIR) not in sys.path:
     sys.path.insert(0, str(NOTEBOOKS_DIR))
 
 from src.pipeline import INPUT_FEATURES  # noqa: E402
+from src.private_assets import ensure_private_asset  # noqa: E402
 
 # =============================================================================
 # 1. KONFIGURACJA STRONY I STAŁE
@@ -373,8 +374,11 @@ def load_model_metrics():
 def load_neighborhood_data():
     """Wczytaj minimalny zestaw kolumn potrzebnych do analizy przestrzennej."""
     deployment_path = RCN_DATA_PATH.with_name("rcn_mieszkania_app.parquet")
+    data_path = RCN_DATA_PATH if RCN_DATA_PATH.is_file() else ensure_private_asset(
+        deployment_path, "transactions"
+    )
     data = pd.read_parquet(
-        deployment_path if deployment_path.exists() else RCN_DATA_PATH,
+        data_path,
         columns=[
             "lat", "lon", "teryt", "lok_cena_brutto", "lok_pow_uzyt",
             "lok_liczba_izb", "lok_nr_kond", "lok_adres", "rok",
@@ -845,7 +849,9 @@ if tree_model_error is None:
     try:
         # Wczytanie finalnego modelu OLS V2
         ols_artifact = joblib.load(
-            PROJECT_ROOT / "models" / "linear_regression_v2.joblib"
+            ensure_private_asset(
+                PROJECT_ROOT / "models" / "linear_regression_v2.joblib", "ols"
+            )
         )
         ols_model = ols_artifact["model"]
         ols_features = ols_artifact["features"]
