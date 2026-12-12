@@ -9,6 +9,7 @@ Układ pliku odpowiada kolejności elementów na ekranie:
 import html
 import json
 import math
+import subprocess
 import sys
 from pathlib import Path
 from threading import Lock
@@ -33,7 +34,6 @@ if str(NOTEBOOKS_DIR) not in sys.path:
     sys.path.insert(0, str(NOTEBOOKS_DIR))
 
 from src.pipeline import INPUT_FEATURES  # noqa: E402
-from src.compact_forest import predict_forest  # noqa: E402
 from src.private_assets import ensure_private_asset  # noqa: E402
 
 # =============================================================================
@@ -318,44 +318,26 @@ def valuation_lock():
     return Lock()
 
 
-def predict_tree_file(filename, data):
-    pipeline = joblib.load(PROJECT_ROOT / "models" / filename)
-    return np.asarray(pipeline.predict(tree_input_features(data)), dtype=float).tolist()
-
-
-def predict_random_forest(data):
-    path = PROJECT_ROOT / "models" / "random_forest_inference.joblib"
-    if path.is_file():
-        return predict_forest(joblib.load(path), tree_input_features(data)).tolist()
-    return predict_tree_file("random_forest_pipeline.joblib", data)
-
-
-def predict_ols(data):
-    models_dir = PROJECT_ROOT / "models"
-    prep = joblib.load(models_dir / "preprocessing_final.joblib")
-    transformed = pd.DataFrame(
-        prep["preprocessor"].transform(data[prep["input_features"]]),
-        columns=prep["output_features"],
-    )
-    artifact = joblib.load(
-        ensure_private_asset(models_dir / "linear_regression_v2.joblib", "ols")
-    )
-    model = artifact["model"]
-    values = transformed[artifact["features"]].assign(const=1.0)
-    prices = np.expm1(model.predict(values[model.model.exog_names]))
-    return np.asarray(prices, dtype=float).tolist()
-
-
-def tree_input_features(data):
-    """Przywróć nazwy i znaczniki braków oczekiwane przez modele drzewiaste."""
-    raw_features = data.rename(columns={"lat_model": "lat", "lon_model": "lon"}).copy()
-    for column, flag in (
-        ("lok_pow_przyn", "brak_pow_przyn"),
-        ("nier_pow_gruntu", "brak_nier_pow_gruntu"),
-    ):
-        if flag in raw_features:
-            raw_features[column] = raw_features[column].mask(raw_features[flag].astype(bool))
-    return raw_features
+def run_valuation(data):
+    ensure_private_asset(PROJECT_ROOT / "models" / "linear_regression_v2.joblib", "ols")
+    try:
+        result = subprocess.run(
+            [sys.executable, "-m", "src.valuation_worker"],
+            cwd=PROJECT_ROOT,
+            input=json.dumps(data.to_dict(orient="records")),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=120,
+            check=True,
+        )
+    except subprocess.TimeoutExpired as error:
+        raise OSError("Obliczanie wyceny przekroczyło limit czasu.") from error
+    except subprocess.CalledProcessError as error:
+        if error.stderr:
+            print(error.stderr, file=sys.stderr)
+        raise OSError(f"Proces wyceny zakończył się błędem ({error.returncode}).") from error
+    return json.loads(result.stdout)
 
 
 @st.cache_data
@@ -842,11 +824,7 @@ if valuation_requested and not validation_messages:
     )
     try:
         with st.spinner("Obliczanie wycen…"), valuation_lock():
-            estimates = {
-                "Random Forest": predict_random_forest(valuation_inputs),
-                "XGBoost": predict_tree_file("xgboost_pipeline.joblib", valuation_inputs),
-                "Linear Regression": predict_ols(valuation_inputs),
-            }
+            estimates = run_valuation(valuation_inputs)
         if any(not np.isfinite(values[0]) or values[0] <= 0 for values in estimates.values()):
             raise ValueError("Jeden z modeli zwrócił nieprawidłową cenę.")
         valuation = {"input_key": input_key, "estimates": estimates}
