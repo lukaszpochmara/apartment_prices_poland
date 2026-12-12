@@ -8,6 +8,7 @@ __pycache__/
 /models/*
 !/models/preprocessing_final.joblib
 !/models/random_forest_pipeline.joblib
+!/models/random_forest_inference.joblib
 !/models/xgboost_pipeline.joblib
 !/models/linear_regression_v2.joblib
 /data/*

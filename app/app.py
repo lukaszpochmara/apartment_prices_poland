@@ -33,6 +33,7 @@ if str(NOTEBOOKS_DIR) not in sys.path:
     sys.path.insert(0, str(NOTEBOOKS_DIR))
 
 from src.pipeline import INPUT_FEATURES  # noqa: E402
+from src.compact_forest import predict_forest  # noqa: E402
 from src.private_assets import ensure_private_asset  # noqa: E402
 
 # =============================================================================
@@ -319,7 +320,14 @@ def valuation_lock():
 
 def predict_tree_file(filename, data):
     pipeline = joblib.load(PROJECT_ROOT / "models" / filename)
-    return np.asarray(predict_tree_prices(pipeline, data), dtype=float).tolist()
+    return np.asarray(pipeline.predict(tree_input_features(data)), dtype=float).tolist()
+
+
+def predict_random_forest(data):
+    path = PROJECT_ROOT / "models" / "random_forest_inference.joblib"
+    if path.is_file():
+        return predict_forest(joblib.load(path), tree_input_features(data)).tolist()
+    return predict_tree_file("random_forest_pipeline.joblib", data)
 
 
 def predict_ols(data):
@@ -338,8 +346,8 @@ def predict_ols(data):
     return np.asarray(prices, dtype=float).tolist()
 
 
-def predict_tree_prices(pipeline, data):
-    """Uruchom pipeline na surowych cechach i zwróć ceny w złotych."""
+def tree_input_features(data):
+    """Przywróć nazwy i znaczniki braków oczekiwane przez modele drzewiaste."""
     raw_features = data.rename(columns={"lat_model": "lat", "lon_model": "lon"}).copy()
     for column, flag in (
         ("lok_pow_przyn", "brak_pow_przyn"),
@@ -347,7 +355,7 @@ def predict_tree_prices(pipeline, data):
     ):
         if flag in raw_features:
             raw_features[column] = raw_features[column].mask(raw_features[flag].astype(bool))
-    return pipeline.predict(raw_features)
+    return raw_features
 
 
 @st.cache_data
@@ -835,7 +843,7 @@ if valuation_requested and not validation_messages:
     try:
         with st.spinner("Obliczanie wycen…"), valuation_lock():
             estimates = {
-                "Random Forest": predict_tree_file("random_forest_pipeline.joblib", valuation_inputs),
+                "Random Forest": predict_random_forest(valuation_inputs),
                 "XGBoost": predict_tree_file("xgboost_pipeline.joblib", valuation_inputs),
                 "Linear Regression": predict_ols(valuation_inputs),
             }

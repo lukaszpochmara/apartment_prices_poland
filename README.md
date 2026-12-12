@@ -30,6 +30,10 @@ py -3.13 -m venv .venv
 ```
 
 Aplikacja korzysta z wytrenowanej regresji liniowej, Random Forest i XGBoost.
+Jeśli dostępny jest `models/random_forest_inference.joblib`, używa kompaktowego
+zapisu drzew z tego samego Random Forest. Eksport można odtworzyć poleceniem
+`python src/export_compact_forest.py`, korzystając z oryginalnego pipeline’u
+i lokalnego zbioru testowego.
 Do uruchomienia potrzebuje następujących plików:
 
 - `models/`: `preprocessing_final.joblib`, `linear_regression_v2.joblib`,

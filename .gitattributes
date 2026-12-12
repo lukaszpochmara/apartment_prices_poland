@@ -1,3 +1,4 @@
 models/random_forest_pipeline.joblib filter=lfs diff=lfs merge=lfs -text
+models/random_forest_inference.joblib filter=lfs diff=lfs merge=lfs -text
 models/xgboost_pipeline.joblib filter=lfs diff=lfs merge=lfs -text
 models/linear_regression_v2.joblib filter=lfs diff=lfs merge=lfs -text
